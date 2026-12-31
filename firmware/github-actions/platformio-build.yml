@@ -1,0 +1,53 @@
+name: Build Smart Electric ESP32 Firmware
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_id:
+        description: 'Firestore firmware_builds document ID'
+        required: true
+      board_env:
+        description: 'PlatformIO environment (esp32-s3-n16r8 or esp32-c3-supermini)'
+        required: true
+      config_bundle_url:
+        description: 'External HTTPS URL containing generated header config bundle ZIP'
+        required: true
+
+jobs:
+  compile-esp32:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install PlatformIO
+        run: pip install --upgrade platformio
+
+      - name: Download & extract validated config headers
+        run: |
+          mkdir -p firmware/esp32_universal/include
+          curl -fsSL "${{ inputs.config_bundle_url }}" -o /tmp/config.zip
+          unzip -o /tmp/config.zip "*.h" -d firmware/esp32_universal/include
+
+      - name: Compile firmware binary
+        working-directory: firmware/esp32_universal
+        run: pio run -e "${{ inputs.board_env }}"
+
+      - name: Generate SHA-256 checksum
+        working-directory: firmware/esp32_universal/.pio/build/${{ inputs.board_env }}
+        run: |
+          sha256sum firmware.bin > firmware.bin.sha256
+          cat firmware.bin.sha256
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ses-firmware-${{ inputs.build_id }}
+          path: |
+            firmware/esp32_universal/.pio/build/${{ inputs.board_env }}/firmware.bin
+            firmware/esp32_universal/.pio/build/${{ inputs.board_env }}/firmware.bin.sha256

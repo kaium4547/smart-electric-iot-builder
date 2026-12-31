@@ -1,0 +1,4 @@
+pyserial==3.5
+esptool==4.8.1
+# Optional for local .bin compiling (install manually if RAM/disk allows):
+# platformio==6.1.16

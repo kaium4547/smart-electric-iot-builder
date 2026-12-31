@@ -1,0 +1,6 @@
+{
+  "name": "Smart Electric IoT Builder",
+  "description": "Universal ESP32 firmware generator, validated GPIO pin manager, and smart home control platform by Smart Electric Home.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

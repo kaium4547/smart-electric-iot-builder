@@ -1,0 +1,109 @@
+name: Build Smart Electric ESP Firmware
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_id:
+        description: 'Build ID (e.g., SEB-ESP32S3-100-...)'
+        required: true
+        type: string
+      target_family:
+        description: 'Isolated MCU Family (esp8266 or esp32)'
+        required: true
+        type: choice
+        options:
+          - esp8266
+          - esp32
+      pio_env:
+        description: 'PlatformIO environment name inside platformio.ini'
+        required: true
+        type: string
+      project_zip_url:
+        description: 'HTTPS URL to the generated PlatformIO source bundle ZIP'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  compile-firmware:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install PlatformIO CLI
+        run: |
+          python -m pip install --upgrade pip platformio
+          pio --version
+
+      - name: Prepare firmware source directory
+        env:
+          PROJECT_ZIP_URL: ${{ inputs.project_zip_url }}
+          BUILD_ID: ${{ inputs.build_id }}
+        run: |
+          mkdir -p firmware_build
+          if [ -n "$PROJECT_ZIP_URL" ]; then
+            curl -fsSL "$PROJECT_ZIP_URL" -o firmware_src.zip
+            unzip -q firmware_src.zip -d firmware_build
+          elif [ -d "firmware_src/$BUILD_ID" ]; then
+            cp -r "firmware_src/$BUILD_ID/." firmware_build/
+          else
+            echo "ERROR: Provide either project_zip_url or commit source under firmware_src/$BUILD_ID"
+            exit 1
+          fi
+
+      - name: Verify target family isolation
+        env:
+          TARGET_FAMILY: ${{ inputs.target_family }}
+          PIO_ENV: ${{ inputs.pio_env }}
+        run: |
+          PIO_INI=$(find firmware_build -name "platformio.ini" | head -n 1)
+          if [ -z "$PIO_INI" ]; then
+            echo "ERROR: platformio.ini not found"
+            exit 1
+          fi
+          if [ "$TARGET_FAMILY" = "esp8266" ] && ! grep -q "espressif8266" "$PIO_INI"; then
+            echo "ERROR: Target mismatch — expected espressif8266 in $PIO_INI"
+            exit 1
+          fi
+          if [ "$TARGET_FAMILY" = "esp32" ] && ! grep -q "espressif32" "$PIO_INI"; then
+            echo "ERROR: Target mismatch — expected espressif32 in $PIO_INI"
+            exit 1
+          fi
+          echo "Verified target isolation for $TARGET_FAMILY ($PIO_ENV)"
+
+      - name: Compile with PlatformIO
+        env:
+          PIO_ENV: ${{ inputs.pio_env }}
+        run: |
+          PIO_DIR=$(dirname "$(find firmware_build -name "platformio.ini" | head -n 1)")
+          pio run -d "$PIO_DIR" -e "$PIO_ENV"
+          BIN_PATH="$PIO_DIR/.pio/build/$PIO_ENV/firmware.bin"
+          if [ ! -f "$BIN_PATH" ]; then
+            echo "ERROR: Compiled firmware.bin not found at $BIN_PATH"
+            exit 1
+          fi
+          mkdir -p artifacts
+          cp "$BIN_PATH" "artifacts/${{ inputs.build_id }}-${PIO_ENV}.bin"
+          SIZE_BYTES=$(stat -c%s "artifacts/${{ inputs.build_id }}-${PIO_ENV}.bin")
+          SHA256=$(sha256sum "artifacts/${{ inputs.build_id }}-${PIO_ENV}.bin" | awk '{print $1}')
+          echo "binary_size_bytes=$SIZE_BYTES" | tee artifacts/build_meta.txt
+          echo "binary_sha256=$SHA256" | tee -a artifacts/build_meta.txt
+          echo "target_family=${{ inputs.target_family }}" | tee -a artifacts/build_meta.txt
+          echo "build_id=${{ inputs.build_id }}" | tee -a artifacts/build_meta.txt
+
+      - name: Upload compiled firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ inputs.build_id }}
+          path: artifacts/
+          retention-days: 30

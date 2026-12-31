@@ -1,0 +1,320 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile and assigned RBAC role",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "role": { "type": "string", "enum": ["user", "technician", "moderator", "admin"] },
+        "company": { "type": "string", "maxLength": 100 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "Home": {
+      "title": "Home",
+      "description": "User smart home site grouping rooms and ESP32 devices",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "location": { "type": "string", "maxLength": 120 },
+        "timezone": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "createdAt", "updatedAt"]
+    },
+    "Room": {
+      "title": "Room",
+      "description": "Room inside a user's home",
+      "type": "object",
+      "properties": {
+        "homeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "floor": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["homeId", "ownerId", "name", "createdAt", "updatedAt"]
+    },
+    "Device": {
+      "title": "Device",
+      "description": "Universal descriptor-driven ESP32 IoT device record",
+      "type": "object",
+      "properties": {
+        "device_id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "homeId": { "type": "string", "maxLength": 128 },
+        "roomId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "brand": { "type": "string", "maxLength": 64 },
+        "model": { "type": "string", "maxLength": 40 },
+        "device_type": { "type": "string", "maxLength": 48 },
+        "board_type": { "type": "string", "maxLength": 48 },
+        "hardware_version": { "type": "string", "maxLength": 32 },
+        "firmware_version": { "type": "string", "maxLength": 32 },
+        "protocol_version": { "type": "string", "maxLength": 16 },
+        "channel_count": { "type": "number" },
+        "connection_mode": { "type": "string", "enum": ["local", "cloud", "hybrid", "offline"] },
+        "local_ip": { "type": "string", "maxLength": 45 },
+        "status": { "type": "string", "enum": ["online", "offline", "provisioning", "revoked"] },
+        "rssi": { "type": "number" },
+        "capabilities": { "type": "array" },
+        "supported_commands": { "type": "array" },
+        "channels": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["device_id", "ownerId", "name", "brand", "model", "device_type", "board_type", "hardware_version", "firmware_version", "protocol_version", "channel_count", "connection_mode", "status", "capabilities", "supported_commands", "channels", "createdAt", "updatedAt"]
+    },
+    "DeviceConfiguration": {
+      "title": "DeviceConfiguration",
+      "description": "Validated board profile and GPIO pin map configuration",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "boardId": { "type": "string", "maxLength": 48 },
+        "productType": { "type": "string", "maxLength": 48 },
+        "model": { "type": "string", "maxLength": 40 },
+        "channelCount": { "type": "number" },
+        "configMode": { "type": "string", "maxLength": 32 },
+        "relayType": { "type": "string", "maxLength": 32 },
+        "relayPolarity": { "type": "string", "maxLength": 32 },
+        "powerRestorePolicy": { "type": "string", "maxLength": 32 },
+        "wifiMode": { "type": "string", "maxLength": 32 },
+        "useMcp23017": { "type": "boolean" },
+        "i2cSda": { "type": "number" },
+        "i2cScl": { "type": "number" },
+        "pinMap": { "type": "array" },
+        "configSha256": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "boardId", "productType", "model", "channelCount", "useMcp23017", "pinMap", "configSha256", "createdAt", "updatedAt"]
+    },
+    "FirmwareBuild": {
+      "title": "FirmwareBuild",
+      "description": "Firmware build request queued for an external PlatformIO build worker",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "configId": { "type": "string", "maxLength": 128 },
+        "boardId": { "type": "string", "maxLength": 48 },
+        "model": { "type": "string", "maxLength": 40 },
+        "productType": { "type": "string", "maxLength": 48 },
+        "channelCount": { "type": "number" },
+        "firmwareVersion": { "type": "string", "maxLength": 32 },
+        "protocolVersion": { "type": "string", "maxLength": 16 },
+        "status": { "type": "string", "enum": ["queued_external_worker", "validating", "compiling", "succeeded", "failed", "cancelled"] },
+        "configSha256": { "type": "string", "maxLength": 64 },
+        "artifactSha256": { "type": "string", "maxLength": 64 },
+        "artifactPath": { "type": "string", "maxLength": 240 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "boardId", "model", "productType", "channelCount", "firmwareVersion", "protocolVersion", "status", "configSha256", "createdAt", "updatedAt"]
+    },
+    "FirmwareLibraryItem": {
+      "title": "FirmwareLibraryItem",
+      "description": "Global published universal firmware catalog entry (admin-managed)",
+      "type": "object",
+      "properties": {
+        "boardFamily": { "type": "string", "maxLength": 48 },
+        "deviceType": { "type": "string", "maxLength": 48 },
+        "model": { "type": "string", "maxLength": 40 },
+        "firmwareVersion": { "type": "string", "maxLength": 32 },
+        "protocolVersion": { "type": "string", "maxLength": 16 },
+        "supportedChannels": { "type": "array" },
+        "buildId": { "type": "string", "maxLength": 64 },
+        "artifactProvider": { "type": "string", "enum": ["unassigned", "github_releases", "cloudflare_r2", "s3_compatible", "external_https"] },
+        "artifactUrl": { "type": "string", "maxLength": 240 },
+        "storagePath": { "type": "string", "maxLength": 240 },
+        "sha256": { "type": "string", "maxLength": 64 },
+        "signatureStatus": { "type": "string", "enum": ["verified", "unsigned", "revoked", "pending_worker"] },
+        "releaseNotes": { "type": "string", "maxLength": 600 },
+        "publishedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["boardFamily", "deviceType", "model", "firmwareVersion", "protocolVersion", "supportedChannels", "sha256", "signatureStatus", "publishedBy", "createdAt", "updatedAt"]
+    },
+    "DeviceCommand": {
+      "title": "DeviceCommand",
+      "description": "Anti-replay command queued for a specific user-owned device",
+      "type": "object",
+      "properties": {
+        "commandId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nonce": { "type": "string", "maxLength": 64 },
+        "deviceId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channelIndex": { "type": "number" },
+        "action": { "type": "string", "maxLength": 48 },
+        "value": { "type": "string", "maxLength": 80 },
+        "source": { "type": "string", "enum": ["manual", "voice", "schedule", "scene", "api"] },
+        "status": { "type": "string", "enum": ["pending_broker", "dispatched", "acknowledged", "failed", "expired"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["commandId", "nonce", "deviceId", "ownerId", "action", "source", "status", "createdAt"]
+    },
+    "Schedule": {
+      "title": "Schedule",
+      "description": "Timer or recurring automation schedule for a device channel",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "channelIndex": { "type": "number" },
+        "action": { "type": "string", "maxLength": 32 },
+        "time": { "type": "string", "maxLength": 16 },
+        "days": { "type": "array" },
+        "enabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "deviceId", "name", "channelIndex", "action", "time", "days", "enabled", "createdAt", "updatedAt"]
+    },
+    "AutomationScene": {
+      "title": "AutomationScene",
+      "description": "Multi-device automation scene",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 200 },
+        "actions": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "actions", "createdAt", "updatedAt"]
+    },
+    "DeviceModel": {
+      "title": "DeviceModel",
+      "description": "Commercial product catalog entry managed by admins",
+      "type": "object",
+      "properties": {
+        "modelCode": { "type": "string", "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "productType": { "type": "string", "maxLength": 48 },
+        "boardFamily": { "type": "string", "maxLength": 48 },
+        "channelCount": { "type": "number" },
+        "hardwareRevision": { "type": "string", "maxLength": 32 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["modelCode", "name", "productType", "boardFamily", "channelCount", "hardwareRevision", "active", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "User notification record",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 100 },
+        "message": { "type": "string", "maxLength": 400 },
+        "category": { "type": "string", "enum": ["device", "firmware", "security", "system"] },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "message", "category", "read", "createdAt"]
+    },
+    "DeviceTelemetry": {
+      "title": "DeviceTelemetry",
+      "description": "Power and sensor readings reported by a device",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "voltageV": { "type": "number" },
+        "currentA": { "type": "number" },
+        "powerW": { "type": "number" },
+        "energyKwh": { "type": "number" },
+        "rssi": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "deviceId", "createdAt"]
+    },
+    "AdminLog": {
+      "title": "AdminLog",
+      "description": "Immutable security and administrative audit log",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "action": { "type": "string", "maxLength": 80 },
+        "target": { "type": "string", "maxLength": 160 },
+        "details": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "action", "target", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles and role records"
+    },
+    "/homes/{homeId}": {
+      "schema": { "$ref": "#/entities/Home" },
+      "description": "Smart homes owned by authenticated users"
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/Room" },
+      "description": "Rooms belonging to user homes"
+    },
+    "/devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/Device" },
+      "description": "Universal descriptor-driven ESP32 devices"
+    },
+    "/device_configurations/{configId}": {
+      "schema": { "$ref": "#/entities/DeviceConfiguration" },
+      "description": "Saved validated hardware and GPIO pin configurations"
+    },
+    "/firmware_builds/{buildId}": {
+      "schema": { "$ref": "#/entities/FirmwareBuild" },
+      "description": "Firmware build requests queued for external PlatformIO workers"
+    },
+    "/firmware_library/{firmwareId}": {
+      "schema": { "$ref": "#/entities/FirmwareLibraryItem" },
+      "description": "Global published firmware binaries catalog"
+    },
+    "/device_commands/{commandId}": {
+      "schema": { "$ref": "#/entities/DeviceCommand" },
+      "description": "Anti-replay device commands"
+    },
+    "/device_telemetry/{telemetryId}": {
+      "schema": { "$ref": "#/entities/DeviceTelemetry" },
+      "description": "Time-series energy and sensor telemetry"
+    },
+    "/schedules/{scheduleId}": {
+      "schema": { "$ref": "#/entities/Schedule" },
+      "description": "Timers and recurring schedules"
+    },
+    "/automation_scenes/{sceneId}": {
+      "schema": { "$ref": "#/entities/AutomationScene" },
+      "description": "Multi-device automation scenes"
+    },
+    "/device_models/{modelId}": {
+      "schema": { "$ref": "#/entities/DeviceModel" },
+      "description": "Admin-managed hardware product models"
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "User notifications"
+    },
+    "/admin_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminLog" },
+      "description": "Immutable admin audit trail"
+    }
+  }
+}

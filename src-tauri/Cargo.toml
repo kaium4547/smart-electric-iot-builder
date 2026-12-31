@@ -1,0 +1,25 @@
+[package]
+name = "smart-electric-studio"
+version = "1.0.0"
+description = "Smart Electric Studio — Lightweight offline desktop IoT engineering IDE for ESP8266/ESP32 products"
+authors = ["Smart Electric"]
+edition = "2021"
+
+[lib]
+name = "smart_electric_studio_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serialport = "4"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

@@ -1,0 +1,563 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Default-deny catch-all safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(ownerId) {
+      return isSignedIn() && request.auth.uid == ownerId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isEmailVerified() && request.auth.token.email == 'kaiumbristy4547@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isEmailVerified() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isBoundedList(val, maxSize) {
+      return val is list && val.size() <= maxSize;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUser(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'company', 'phone', 'createdAt', 'updatedAt']) &&
+        data.uid == userId &&
+        isBoundedString(data.email, 3, 180) &&
+        isBoundedString(data.displayName, 1, 100) &&
+        data.role in ['user', 'technician', 'moderator', 'admin'] &&
+        (!('company' in data) || isBoundedString(data.company, 0, 100)) &&
+        (!('phone' in data) || isBoundedString(data.phone, 0, 40)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidHome(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'name', 'location', 'timezone', 'createdAt', 'updatedAt']) &&
+        isValidId(data.ownerId) &&
+        isBoundedString(data.name, 1, 80) &&
+        (!('location' in data) || isBoundedString(data.location, 0, 120)) &&
+        (!('timezone' in data) || isBoundedString(data.timezone, 0, 64)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRoom(data) {
+      return data.keys().hasAll(['homeId', 'ownerId', 'name', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['homeId', 'ownerId', 'name', 'floor', 'createdAt', 'updatedAt']) &&
+        isValidId(data.homeId) &&
+        isValidId(data.ownerId) &&
+        isBoundedString(data.name, 1, 80) &&
+        (!('floor' in data) || isBoundedString(data.floor, 0, 32)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDevice(data) {
+      return data.keys().hasAll([
+          'device_id', 'ownerId', 'name', 'brand', 'model', 'device_type',
+          'board_type', 'hardware_version', 'firmware_version', 'protocol_version',
+          'channel_count', 'connection_mode', 'status', 'capabilities',
+          'supported_commands', 'channels', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'device_id', 'ownerId', 'homeId', 'roomId', 'name', 'brand', 'model',
+          'device_type', 'board_type', 'hardware_version', 'firmware_version',
+          'protocol_version', 'channel_count', 'connection_mode', 'local_ip',
+          'status', 'rssi', 'capabilities', 'supported_commands', 'channels',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.device_id) &&
+        isValidId(data.ownerId) &&
+        (!('homeId' in data) || isBoundedString(data.homeId, 0, 128)) &&
+        (!('roomId' in data) || isBoundedString(data.roomId, 0, 128)) &&
+        isBoundedString(data.name, 1, 80) &&
+        isBoundedString(data.brand, 1, 64) &&
+        isBoundedString(data.model, 1, 40) &&
+        isBoundedString(data.device_type, 1, 48) &&
+        isBoundedString(data.board_type, 1, 48) &&
+        isBoundedString(data.hardware_version, 1, 32) &&
+        isBoundedString(data.firmware_version, 1, 32) &&
+        isBoundedString(data.protocol_version, 1, 16) &&
+        data.channel_count is number && data.channel_count >= 0 && data.channel_count <= 16 &&
+        data.connection_mode in ['local', 'cloud', 'hybrid', 'offline'] &&
+        (!('local_ip' in data) || isBoundedString(data.local_ip, 0, 45)) &&
+        data.status in ['online', 'offline', 'provisioning', 'revoked'] &&
+        (!('rssi' in data) || (data.rssi is number && data.rssi >= -120 && data.rssi <= 0)) &&
+        isBoundedList(data.capabilities, 20) &&
+        isBoundedList(data.supported_commands, 20) &&
+        isBoundedList(data.channels, 16) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDeviceConfig(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'boardId', 'productType', 'model',
+          'channelCount', 'useMcp23017', 'pinMap', 'configSha256',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'name', 'boardId', 'productType', 'model', 'channelCount',
+          'configMode', 'relayType', 'relayPolarity', 'powerRestorePolicy',
+          'wifiMode', 'useMcp23017', 'i2cSda', 'i2cScl', 'pinMap',
+          'configSha256', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        isBoundedString(data.name, 1, 80) &&
+        isBoundedString(data.boardId, 1, 48) &&
+        isBoundedString(data.productType, 1, 48) &&
+        isBoundedString(data.model, 1, 40) &&
+        data.channelCount is number && data.channelCount >= 1 && data.channelCount <= 16 &&
+        (!('configMode' in data) || isBoundedString(data.configMode, 0, 32)) &&
+        (!('relayType' in data) || isBoundedString(data.relayType, 0, 32)) &&
+        (!('relayPolarity' in data) || isBoundedString(data.relayPolarity, 0, 32)) &&
+        (!('powerRestorePolicy' in data) || isBoundedString(data.powerRestorePolicy, 0, 32)) &&
+        (!('wifiMode' in data) || isBoundedString(data.wifiMode, 0, 32)) &&
+        data.useMcp23017 is bool &&
+        (!('i2cSda' in data) || data.i2cSda is number) &&
+        (!('i2cScl' in data) || data.i2cScl is number) &&
+        isBoundedList(data.pinMap, 48) &&
+        isBoundedString(data.configSha256, 32, 64) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFirmwareBuild(data) {
+      return data.keys().hasAll([
+          'ownerId', 'boardId', 'model', 'productType', 'channelCount',
+          'firmwareVersion', 'protocolVersion', 'status', 'configSha256',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'configId', 'boardId', 'model', 'productType', 'channelCount',
+          'firmwareVersion', 'protocolVersion', 'status', 'configSha256',
+          'artifactSha256', 'artifactPath', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        (!('configId' in data) || isBoundedString(data.configId, 0, 128)) &&
+        isBoundedString(data.boardId, 1, 48) &&
+        isBoundedString(data.model, 1, 40) &&
+        isBoundedString(data.productType, 1, 48) &&
+        data.channelCount is number && data.channelCount >= 1 && data.channelCount <= 16 &&
+        isBoundedString(data.firmwareVersion, 1, 32) &&
+        isBoundedString(data.protocolVersion, 1, 16) &&
+        data.status in ['queued_external_worker', 'validating', 'compiling', 'succeeded', 'failed', 'cancelled'] &&
+        isBoundedString(data.configSha256, 32, 64) &&
+        (!('artifactSha256' in data) || isBoundedString(data.artifactSha256, 0, 64)) &&
+        (!('artifactPath' in data) || isBoundedString(data.artifactPath, 0, 240)) &&
+        (!('notes' in data) || isBoundedString(data.notes, 0, 500)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFirmwareLibrary(data) {
+      return data.keys().hasAll([
+          'boardFamily', 'deviceType', 'model', 'firmwareVersion',
+          'protocolVersion', 'supportedChannels', 'sha256', 'signatureStatus',
+          'publishedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'boardFamily', 'deviceType', 'model', 'firmwareVersion', 'protocolVersion',
+          'supportedChannels', 'buildId', 'artifactProvider', 'artifactUrl', 'storagePath',
+          'sha256', 'signatureStatus', 'releaseNotes', 'publishedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isBoundedString(data.boardFamily, 1, 48) &&
+        isBoundedString(data.deviceType, 1, 48) &&
+        isBoundedString(data.model, 1, 40) &&
+        isBoundedString(data.firmwareVersion, 1, 32) &&
+        isBoundedString(data.protocolVersion, 1, 16) &&
+        isBoundedList(data.supportedChannels, 16) &&
+        (!('buildId' in data) || isBoundedString(data.buildId, 0, 64)) &&
+        (!('artifactProvider' in data) || data.artifactProvider in ['unassigned', 'github_releases', 'cloudflare_r2', 's3_compatible', 'external_https']) &&
+        (!('artifactUrl' in data) || (isBoundedString(data.artifactUrl, 0, 240) && (data.artifactUrl == '' || data.artifactUrl.matches('^https://.*')))) &&
+        (!('storagePath' in data) || isBoundedString(data.storagePath, 0, 240)) &&
+        isBoundedString(data.sha256, 0, 64) &&
+        data.signatureStatus in ['verified', 'unsigned', 'revoked', 'pending_worker'] &&
+        (!('releaseNotes' in data) || isBoundedString(data.releaseNotes, 0, 600)) &&
+        isValidId(data.publishedBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCommand(data) {
+      return data.keys().hasAll([
+          'commandId', 'nonce', 'deviceId', 'ownerId',
+          'action', 'source', 'status', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'commandId', 'nonce', 'deviceId', 'ownerId', 'channelIndex',
+          'action', 'value', 'source', 'status', 'createdAt'
+        ]) &&
+        isValidId(data.commandId) &&
+        isBoundedString(data.nonce, 8, 64) &&
+        isValidId(data.deviceId) &&
+        isValidId(data.ownerId) &&
+        (!('channelIndex' in data) || (data.channelIndex is number && data.channelIndex >= 0 && data.channelIndex <= 15)) &&
+        isBoundedString(data.action, 1, 48) &&
+        (!('value' in data) || isBoundedString(data.value, 0, 80)) &&
+        data.source in ['manual', 'voice', 'schedule', 'scene', 'api'] &&
+        data.status in ['pending_broker', 'dispatched', 'acknowledged', 'failed', 'expired'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSchedule(data) {
+      return data.keys().hasAll([
+          'ownerId', 'deviceId', 'name', 'channelIndex', 'action',
+          'time', 'days', 'enabled', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'deviceId', 'name', 'channelIndex', 'action',
+          'time', 'days', 'enabled', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        isValidId(data.deviceId) &&
+        isBoundedString(data.name, 1, 80) &&
+        data.channelIndex is number && data.channelIndex >= 0 && data.channelIndex <= 15 &&
+        isBoundedString(data.action, 1, 32) &&
+        isBoundedString(data.time, 3, 16) &&
+        isBoundedList(data.days, 7) &&
+        data.enabled is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidScene(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'actions', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'name', 'description', 'actions', 'createdAt', 'updatedAt']) &&
+        isValidId(data.ownerId) &&
+        isBoundedString(data.name, 1, 80) &&
+        (!('description' in data) || isBoundedString(data.description, 0, 200)) &&
+        isBoundedList(data.actions, 24) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDeviceModel(data) {
+      return data.keys().hasAll([
+          'modelCode', 'name', 'productType', 'boardFamily',
+          'channelCount', 'hardwareRevision', 'active', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'modelCode', 'name', 'productType', 'boardFamily',
+          'channelCount', 'hardwareRevision', 'active', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.modelCode) &&
+        isBoundedString(data.name, 1, 80) &&
+        isBoundedString(data.productType, 1, 48) &&
+        isBoundedString(data.boardFamily, 1, 48) &&
+        data.channelCount is number && data.channelCount >= 1 && data.channelCount <= 16 &&
+        isBoundedString(data.hardwareRevision, 1, 32) &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['userId', 'title', 'message', 'category', 'read', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'title', 'message', 'category', 'read', 'createdAt']) &&
+        isValidId(data.userId) &&
+        isBoundedString(data.title, 1, 100) &&
+        isBoundedString(data.message, 1, 400) &&
+        data.category in ['device', 'firmware', 'security', 'system'] &&
+        data.read is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAdminLog(data) {
+      return data.keys().hasAll(['actorUid', 'action', 'target', 'details', 'createdAt']) &&
+        data.keys().hasOnly(['actorUid', 'action', 'target', 'details', 'createdAt']) &&
+        isValidId(data.actorUid) &&
+        isBoundedString(data.action, 1, 80) &&
+        isBoundedString(data.target, 1, 160) &&
+        isBoundedString(data.details, 1, 500) &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Admin Registry ---
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isValidId(adminId) && isAdmin();
+    }
+
+    // --- Users (PII isolated to owner or admin) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) &&
+        isSignedIn() &&
+        isOwner(userId) &&
+        isValidUser(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().role == 'user' ||
+          (isBootstrappedAdmin() && incoming().role == 'admin')
+        );
+      allow update: if isValidId(userId) &&
+        isSignedIn() &&
+        isValidUser(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'company', 'phone', 'updatedAt'])
+          ) ||
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'company', 'phone', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // --- Homes ---
+    match /homes/{homeId} {
+      allow get: if isValidId(homeId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(homeId) && isEmailVerified() && isValidHome(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(homeId) && isEmailVerified() && isValidHome(incoming()) &&
+        incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (isOwner(existing().ownerId) || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'location', 'timezone', 'updatedAt']);
+      allow delete: if isValidId(homeId) && isEmailVerified() && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    // --- Rooms ---
+    match /rooms/{roomId} {
+      allow get: if isValidId(roomId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(roomId) && isEmailVerified() && isValidRoom(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        exists(/databases/$(database)/documents/homes/$(incoming().homeId)) &&
+        get(/databases/$(database)/documents/homes/$(incoming().homeId)).data.ownerId == request.auth.uid &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(roomId) && isEmailVerified() && isValidRoom(incoming()) &&
+        incoming().ownerId == existing().ownerId && incoming().homeId == existing().homeId &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        (isOwner(existing().ownerId) || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'floor', 'updatedAt']);
+      allow delete: if isValidId(roomId) && isEmailVerified() && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    // --- Devices ---
+    match /devices/{deviceId} {
+      allow get: if isValidId(deviceId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(deviceId) && isEmailVerified() && isValidDevice(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(deviceId) && isEmailVerified() && isValidDevice(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().device_id == existing().device_id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isOwner(existing().ownerId) &&
+            existing().status != 'revoked' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'homeId', 'roomId', 'connection_mode', 'local_ip',
+              'status', 'rssi', 'channels', 'firmware_version', 'updatedAt'
+            ])
+          ) ||
+          isAdmin()
+        );
+      allow delete: if isValidId(deviceId) && isEmailVerified() && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    // --- Device Configurations ---
+    match /device_configurations/{configId} {
+      allow get: if isValidId(configId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(configId) && isEmailVerified() && isValidDeviceConfig(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(configId) && isEmailVerified() && isValidDeviceConfig(incoming()) &&
+        incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (isOwner(existing().ownerId) || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'model', 'channelCount', 'relayType', 'relayPolarity',
+          'powerRestorePolicy', 'wifiMode', 'useMcp23017', 'i2cSda', 'i2cScl',
+          'pinMap', 'configSha256', 'updatedAt'
+        ]);
+      allow delete: if isValidId(configId) && isEmailVerified() && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    // --- Firmware Builds ---
+    match /firmware_builds/{buildId} {
+      allow get: if isValidId(buildId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(buildId) && isEmailVerified() && isValidFirmwareBuild(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().status == 'queued_external_worker' &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(buildId) && isEmailVerified() && isValidFirmwareBuild(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isOwner(existing().ownerId) &&
+            existing().status == 'queued_external_worker' &&
+            incoming().status == 'cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt'])
+          ) ||
+          isAdmin()
+        );
+      allow delete: if isValidId(buildId) && isAdmin();
+    }
+
+    // --- Global Firmware Library (read signed-in, write admin only) ---
+    match /firmware_library/{firmwareId} {
+      allow get: if isValidId(firmwareId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(firmwareId) && isAdmin() && isValidFirmwareLibrary(incoming()) &&
+        incoming().publishedBy == request.auth.uid &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(firmwareId) && isAdmin() && isValidFirmwareLibrary(incoming()) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'signatureStatus', 'releaseNotes', 'artifactProvider', 'artifactUrl', 'storagePath', 'sha256', 'updatedAt'
+        ]);
+      allow delete: if isValidId(firmwareId) && isAdmin();
+    }
+
+    // --- Device Commands (anti-replay) ---
+    match /device_commands/{commandId} {
+      allow get: if isValidId(commandId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(commandId) && isEmailVerified() && isValidCommand(incoming()) &&
+        incoming().commandId == commandId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().status == 'pending_broker' &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(commandId) && isAdmin() && isValidCommand(incoming()) &&
+        incoming().ownerId == existing().ownerId && incoming().commandId == existing().commandId &&
+        incoming().nonce == existing().nonce && incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isValidId(commandId) && isAdmin();
+    }
+
+    // --- Device Telemetry ---
+    match /device_telemetry/{telemetryId} {
+      allow get: if isValidId(telemetryId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create, update, delete: if isValidId(telemetryId) && isAdmin();
+    }
+
+    // --- Schedules ---
+    match /schedules/{scheduleId} {
+      allow get: if isValidId(scheduleId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(scheduleId) && isEmailVerified() && isValidSchedule(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(scheduleId) && isEmailVerified() && isValidSchedule(incoming()) &&
+        incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (isOwner(existing().ownerId) || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'channelIndex', 'action', 'time', 'days', 'enabled', 'updatedAt']);
+      allow delete: if isValidId(scheduleId) && isEmailVerified() && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    // --- Automation Scenes ---
+    match /automation_scenes/{sceneId} {
+      allow get: if isValidId(sceneId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(sceneId) && isEmailVerified() && isValidScene(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(sceneId) && isEmailVerified() && isValidScene(incoming()) &&
+        incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (isOwner(existing().ownerId) || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'actions', 'updatedAt']);
+      allow delete: if isValidId(sceneId) && isEmailVerified() && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    // --- Device Models (catalog: read signed-in, write admin) ---
+    match /device_models/{modelId} {
+      allow get: if isValidId(modelId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(modelId) && isAdmin() && isValidDeviceModel(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(modelId) && isAdmin() && isValidDeviceModel(incoming()) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'productType', 'boardFamily', 'channelCount', 'hardwareRevision', 'active', 'updatedAt'
+        ]);
+      allow delete: if isValidId(modelId) && isAdmin();
+    }
+
+    // --- Notifications ---
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && (isOwner(existing().userId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(notificationId) && isEmailVerified() && isValidNotification(incoming()) &&
+        (incoming().userId == request.auth.uid || isAdmin()) &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(notificationId) && isEmailVerified() && isValidNotification(incoming()) &&
+        incoming().userId == existing().userId && incoming().createdAt == existing().createdAt &&
+        (isOwner(existing().userId) || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isValidId(notificationId) && isEmailVerified() && (isOwner(existing().userId) || isAdmin());
+    }
+
+    // --- Immutable Admin Audit Logs ---
+    match /admin_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isAdmin() && isValidAdminLog(incoming()) &&
+        incoming().actorUid == request.auth.uid && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // --- Connection Probe Doc (read-only) ---
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+  }
+}
